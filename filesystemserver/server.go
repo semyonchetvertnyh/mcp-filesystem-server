@@ -1,9 +1,10 @@
 package filesystemserver
 
 import (
-	"github.com/mark3labs/mcp-filesystem-server/filesystemserver/handler"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+
+	"github.com/mark3labs/mcp-filesystem-server/filesystemserver/handler"
 )
 
 var Version = "dev"
@@ -94,6 +95,43 @@ func NewFilesystemServer(allowedDirs []string) (*server.MCPServer, error) {
 			mcp.Required(),
 		),
 	), h.HandleMoveFile)
+
+	s.AddTool(mcp.NewTool(
+		"move_files",
+		mcp.WithDescription(
+			"Move or rename multiple files and directories in a single request. "+
+				"Provide either 'operations' (explicit source/destination pairs, for "+
+				"arbitrary renames or moves) or 'sources' together with "+
+				"'destination_dir' (moves every source into that directory, keeping "+
+				"its base name) — not both. Each item is processed independently, "+
+				"so one failure does not stop the rest of the batch; the result "+
+				"lists the outcome of every item.",
+		),
+		mcp.WithArray("operations",
+			mcp.Description("List of explicit {source, destination} move operations"),
+			mcp.Items(map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"source": map[string]any{
+						"type":        "string",
+						"description": "Source path of the file or directory to move",
+					},
+					"destination": map[string]any{
+						"type":        "string",
+						"description": "Destination path to move it to",
+					},
+				},
+				"required": []string{"source", "destination"},
+			}),
+		),
+		mcp.WithArray("sources",
+			mcp.Description("List of source paths to move into 'destination_dir', keeping each item's base name"),
+			mcp.Items(map[string]any{"type": "string"}),
+		),
+		mcp.WithString("destination_dir",
+			mcp.Description("Directory that every path in 'sources' is moved into"),
+		),
+	), h.HandleMoveFiles)
 
 	s.AddTool(mcp.NewTool(
 		"search_files",

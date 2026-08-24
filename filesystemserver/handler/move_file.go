@@ -22,116 +22,13 @@ func (fs *FilesystemHandler) HandleMoveFile(
 		return nil, err
 	}
 
-	// Handle empty or relative paths for source
-	if source == "." || source == "./" {
-		// Get current working directory
-		cwd, err := os.Getwd()
-		if err != nil {
-			return &mcp.CallToolResult{
-				Content: []mcp.Content{
-					mcp.TextContent{
-						Type: "text",
-						Text: fmt.Sprintf("Error resolving current directory: %v", err),
-					},
-				},
-				IsError: true,
-			}, nil
-		}
-		source = cwd
-	}
-
-	// Handle empty or relative paths for destination
-	if destination == "." || destination == "./" {
-		// Get current working directory
-		cwd, err := os.Getwd()
-		if err != nil {
-			return &mcp.CallToolResult{
-				Content: []mcp.Content{
-					mcp.TextContent{
-						Type: "text",
-						Text: fmt.Sprintf("Error resolving current directory: %v", err),
-					},
-				},
-				IsError: true,
-			}, nil
-		}
-		destination = cwd
-	}
-
-	validSource, err := fs.validatePath(source)
+	validDest, err := fs.movePath(source, destination)
 	if err != nil {
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{
 				mcp.TextContent{
 					Type: "text",
-					Text: fmt.Sprintf("Error with source path: %v", err),
-				},
-			},
-			IsError: true,
-		}, nil
-	}
-
-	// Check if source exists
-	if _, err := os.Stat(validSource); os.IsNotExist(err) {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				mcp.TextContent{
-					Type: "text",
-					Text: fmt.Sprintf("Error: Source does not exist: %s", source),
-				},
-			},
-			IsError: true,
-		}, nil
-	}
-
-	// For destination path, validate the parent directory first and create it if needed
-	destDir := filepath.Dir(destination)
-	validDestDir, err := fs.validatePath(destDir)
-	if err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				mcp.TextContent{
-					Type: "text",
-					Text: fmt.Sprintf("Error with destination directory path: %v", err),
-				},
-			},
-			IsError: true,
-		}, nil
-	}
-
-	// Create parent directory for destination if it doesn't exist
-	if err := os.MkdirAll(validDestDir, 0755); err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				mcp.TextContent{
-					Type: "text",
-					Text: fmt.Sprintf("Error creating destination directory: %v", err),
-				},
-			},
-			IsError: true,
-		}, nil
-	}
-
-	// Now validate the full destination path
-	validDest, err := fs.validatePath(destination)
-	if err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				mcp.TextContent{
-					Type: "text",
-					Text: fmt.Sprintf("Error with destination path: %v", err),
-				},
-			},
-			IsError: true,
-		}, nil
-	}
-
-	if err := os.Rename(validSource, validDest); err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				mcp.TextContent{
-					Type: "text",
-					Text: fmt.Sprintf("Error moving file: %v", err),
+					Text: fmt.Sprintf("Error: %v", err),
 				},
 			},
 			IsError: true,
@@ -159,4 +56,68 @@ func (fs *FilesystemHandler) HandleMoveFile(
 			},
 		},
 	}, nil
+}
+
+// movePath resolves, validates and performs a single move/rename operation from
+// source to destination. It creates the destination's parent directory if
+// needed and returns the fully validated destination path on success.
+//
+// It is shared by HandleMoveFile (single move) and HandleMoveFiles (bulk move)
+// so both tools behave identically for an individual operation.
+func (fs *FilesystemHandler) movePath(source, destination string) (string, error) {
+	// Handle empty or relative paths like "." or "./" by converting to the
+	// current working directory.
+	resolveCwd := func(p string) (string, error) {
+		if p == "." || p == "./" {
+			cwd, err := os.Getwd()
+			if err != nil {
+				return "", fmt.Errorf("resolving current directory: %w", err)
+			}
+			return cwd, nil
+		}
+		return p, nil
+	}
+
+	source, err := resolveCwd(source)
+	if err != nil {
+		return "", err
+	}
+	destination, err = resolveCwd(destination)
+	if err != nil {
+		return "", err
+	}
+
+	validSource, err := fs.validatePath(source)
+	if err != nil {
+		return "", fmt.Errorf("source path: %w", err)
+	}
+
+	// Check if source exists
+	if _, err := os.Stat(validSource); os.IsNotExist(err) {
+		return "", fmt.Errorf("source does not exist: %s", source)
+	}
+
+	// For destination path, validate the parent directory first and create it if needed
+	destDir := filepath.Dir(destination)
+	validDestDir, err := fs.validatePath(destDir)
+	if err != nil {
+		return "", fmt.Errorf("destination directory path: %w", err)
+	}
+
+	// Create parent directory for destination if it doesn't exist
+	if err := os.MkdirAll(validDestDir, 0755); err != nil {
+		return "", fmt.Errorf("creating destination directory: %w", err)
+	}
+
+	// Now validate the full destination path
+	validDest, err := fs.validatePath(destination)
+	if err != nil {
+		return "", fmt.Errorf("destination path: %w", err)
+	}
+
+	if err := os.Rename(validSource, validDest); err != nil {
+		return "", fmt.Errorf("moving file: %w", err)
+	}
+
+	return validDest, nil
 }
